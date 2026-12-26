@@ -1,71 +1,54 @@
 package nimbasms.keycloak.authenticator.gateway;
 
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import nimbasms.keycloak.authenticator.SmsConstants;
+import org.keycloak.util.JsonSerialization;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
-import java.util.Scanner;
+import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 public class NimbaSmsService implements SmsService {
 
-    private final String senderId;
-    private final String serviceId;
-    private final String secretToken;
+	private static final URI MESSAGES = URI.create("https://api.nimbasms.com/v1/messages");
+	private static final Duration TIMEOUT = Duration.ofSeconds(10);
+	private static final HttpClient CLIENT = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
 
-    NimbaSmsService(Map<String, String> config) {
-        senderId = config.get("senderId");
-        serviceId = config.get("serviceId");
-        secretToken = config.get("secretToken");
-    }
+	private final String senderId;
+	private final String authorization;
+	private final URI target;
 
-    @Override
-    public void send(String phoneNumber, String message) {
-        String targetURL = "https://api.nimbasms.com/v1/messages";
-        String urlParameters = String.format(
-                "{\"sender_name\": \"%s\", \"to\": [\"%s\"], \"message\": \"%s\"}",
-                senderId, phoneNumber, message);
-        HttpURLConnection connection = null;
-        String credentials = serviceId + ":" + secretToken;
-        byte[] credentialsBytes = credentials.getBytes(StandardCharsets.UTF_8);
-        String apiKey = Base64.getEncoder().encodeToString(credentialsBytes);
+	NimbaSmsService(Map<String, String> config) {
+		this(config, MESSAGES);
+	}
 
-        try {
-            // Créer une URL à partir de l'adresse de l'API
-            URL url = new URL(targetURL);
-            // Ouvrir une connexion à cette URL
-            connection = (HttpURLConnection) url.openConnection();
-            // Configurer la connexion pour l'envoi d'une requête POST
-            connection.setRequestMethod("POST");
-            connection.setRequestProperty("Content-Type", "application/json");
-            // Ajouter l'en-tête d'autorisation avec la clé API encodée en base64
-            connection.setRequestProperty("Authorization", "Basic " + apiKey);
-            connection.setDoOutput(true);
+	NimbaSmsService(Map<String, String> config, URI target) {
+		String credentials = config.get(SmsConstants.SERVICE_ID) + ":" + config.get(SmsConstants.SECRET_TOKEN);
+		this.senderId = config.getOrDefault(SmsConstants.SENDER_ID, "");
+		this.authorization = "Basic "
+				+ Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+		this.target = target;
+	}
 
-            // Écrire le corps de la requête dans le flux de sortie de la connexion
-            try (OutputStream os = connection.getOutputStream()) {
-                byte[] input = urlParameters.getBytes(StandardCharsets.UTF_8);
-                os.write(input, 0, input.length);
-            }
-
-            // Envoyer la requête et lire la réponse
-            int responseCode = connection.getResponseCode();
-            if (responseCode == HttpURLConnection.HTTP_OK) { // Succès
-                try (Scanner scanner = new Scanner(connection.getInputStream(), StandardCharsets.UTF_8.name())) {
-                    String response = scanner.useDelimiter("\\A").next();
-                    System.out.println(response); // Gérez la réponse comme nécessaire
-                }
-            } else {
-                // Gérez les codes de réponse autres que HTTP OK
-                System.out.println("Response Code: " + responseCode);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
-        }
-    }
+	@Override
+	public void send(String phoneNumber, String message) throws IOException, InterruptedException {
+		String body = JsonSerialization.writeValueAsString(
+				Map.of("sender_name", senderId, "to", List.of(phoneNumber), "message", message));
+		HttpRequest request = HttpRequest.newBuilder(target)
+				.timeout(TIMEOUT)
+				.header("Content-Type", "application/json")
+				.header("Authorization", authorization)
+				.POST(HttpRequest.BodyPublishers.ofString(body))
+				.build();
+		int status = CLIENT.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+		if (status / 100 != 2) {
+			throw new IOException("Nimba SMS answered with status " + status);
+		}
+	}
 }

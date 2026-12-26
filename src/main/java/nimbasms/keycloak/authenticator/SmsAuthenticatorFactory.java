@@ -48,7 +48,8 @@ public class SmsAuthenticatorFactory implements AuthenticatorFactory {
 
 	@Override
 	public boolean isUserSetupAllowed() {
-		return true;
+		// `true` would let users without a mobile number skip the second factor.
+		return false;
 	}
 
 	@Override
@@ -60,7 +61,8 @@ public class SmsAuthenticatorFactory implements AuthenticatorFactory {
 	public List<ProviderConfigProperty> getConfigProperties() {
 		return List.of(
 				new ProviderConfigProperty(SmsConstants.CODE_LENGTH, "Code length",
-						"The number of digits of the generated code.", ProviderConfigProperty.STRING_TYPE, 4),
+						"The number of digits of the generated code (minimum 6).",
+						ProviderConfigProperty.STRING_TYPE, "6"),
 				new ProviderConfigProperty(SmsConstants.CODE_TTL, "Time-to-live",
 						"The time to live in seconds for the code to be valid.", ProviderConfigProperty.STRING_TYPE,
 						"300"),
@@ -72,10 +74,10 @@ public class SmsAuthenticatorFactory implements AuthenticatorFactory {
 						ProviderConfigProperty.STRING_TYPE, ""),
 				new ProviderConfigProperty(SmsConstants.SECRET_TOKEN, "Secret Token",
 						"A secret known only to the application and the authorization server.",
-						ProviderConfigProperty.STRING_TYPE, ""),
+						ProviderConfigProperty.PASSWORD, "", true),
 				new ProviderConfigProperty(SmsConstants.SIMULATION_MODE, "Simulation mode",
-						"In simulation mode, the SMS won't be sent, but printed to the server logs",
-						ProviderConfigProperty.BOOLEAN_TYPE, true));
+						"For tests only: the SMS won't be sent, but printed with its code to the server logs",
+						ProviderConfigProperty.BOOLEAN_TYPE, false));
 	}
 
 	@Override
